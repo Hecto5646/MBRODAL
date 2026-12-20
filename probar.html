@@ -1,0 +1,48 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Panel de pruebas · El Rodal</title>
+<style>
+body{margin:0;padding:16px;font:15px/1.4 system-ui,sans-serif;background:#f6f1e7;color:#3a2a22}h1{margin:0 0 4px}h2{margin:0 0 8px;font-size:1.05rem}
+.top{background:#fff;border:1px solid #e3d5bf;border-radius:14px;padding:14px;margin:12px 0}.top p{margin:6px 0}
+#cols{display:flex;gap:12px;overflow-x:auto;padding-bottom:16px;align-items:flex-start}
+.col{min-width:230px;max-width:230px;background:#fff;border:1px solid #e3d5bf;border-radius:14px;padding:12px}.col h3{margin:0;font-size:1.2rem;color:#a81f26}
+a.b,button{display:block;width:100%;box-sizing:border-box;margin:5px 0 0;padding:8px 10px;border:0;border-radius:9px;background:#c8282f;color:#fff;font:600 .9rem system-ui;text-align:center;text-decoration:none;cursor:pointer}
+a.v,button.v{background:#1f6b4a}a.g,button.g{background:#7a6a5c}a.o,button.o{background:#b9892f}
+small{display:block;color:#7a6a5c;margin:2px 0 8px;word-break:break-all}.mono{font-family:ui-monospace,monospace}.ok{color:#1f6b4a;font-weight:700}.mal{color:#c8282f;font-weight:700}
+hr{border:0;border-top:1px solid #eadfcc;margin:10px 0}.row{display:flex;gap:8px;flex-wrap:wrap}.row button,.row a{width:auto;flex:1}
+</style></head><body>
+<h1>Panel de pruebas · Agencia El Rodal</h1>
+<p>Los botones abren la web en modo pruebas: entran directamente (sin QR ni código) con las salas anteriores ya resueltas. <b>Borra este archivo del repositorio antes de Nochebuena</b>: enseña todas las respuestas.</p>
+<div class="top" id="glob"></div>
+<div id="cols"></div>
+<script src="data.js"></script><script src="banco.js"></script>
+<script>
+const D = DATA, FB = D.config.firebase, $ = s => document.querySelector(s);
+const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('RODAL' + t)))].map(b => b.toString(16).padStart(2, '0')).join('');
+async function brute(len, test) { const max = 10 ** len; for (let s = 0; s < max; s += 500) { const r = await Promise.all(Array.from({ length: Math.min(500, max - s) }, (_, i) => { const v = String(s + i).padStart(len, '0'); return test(v).then(ok => ok ? v : null) })); const f = r.find(Boolean); if (f) return f } return null }
+const L = (q) => `index.html?${q}&dev`;
+$('#glob').innerHTML = `<h2>Tele, sonidos y herramientas</h2>
+ <div class="row"><a class="b v" target="_blank" href="index.html?tv">Abrir la TELE (en otra pestaña)</a><button class="g" id="rl">Borrar llegadas de la tele</button><button class="g" id="rd">Borrar mis datos de prueba</button></div>
+ <p>Para probar la tele: ábrela, pulsa <b>Iniciar</b> y luego usa los botones <b>"Simular llegada"</b> de cada agente.${FB ? ' (Escribe en tu Firebase real.)' : ' (Sin Firebase: solo funciona en este mismo navegador.)'}</p>
+ <p>Timbre: <audio controls src="${D.config.timbre}"></audio> Música: <audio controls src="${D.config.musica}"></audio></p>
+ <p>IBAN de los secuestradores: <b class="mono">${BANCO.fmt(BANCO.RES.iban)}</b> · Titular: ${BANCO.RES.titular} · Rescate: ${BANCO.eur(BANCO.RES.importe)}</p>`;
+$('#rd').onclick = () => { Object.keys(localStorage).filter(k => k.startsWith('rodal_')).forEach(k => localStorage.removeItem(k)); alert('Datos de prueba borrados en este navegador.') };
+$('#rl').onclick = async () => { if (FB) await fetch(`${FB}/rodal/fin.json`, { method: 'PUT', body: 'null' }); localStorage.removeItem('rodal_fin'); alert('Llegadas borradas.') };
+async function llegar(id) { if (FB) await fetch(`${FB}/rodal/fin/${id}.json`, { method: 'PUT', body: JSON.stringify({ t: Date.now() }) }); else { const f = JSON.parse(localStorage.getItem('rodal_fin') || '{}'); f[id] = { t: Date.now() }; localStorage.setItem('rodal_fin', JSON.stringify(f)); new BroadcastChannel('rodal').postMessage('fin') } }
+const cols = $('#cols');
+D.agentes.forEach(a => { const c = document.createElement('div'); c.className = 'col'; c.id = 'c-' + a.id; c.innerHTML = `<h3>${a.nombre}</h3><small>${a.rango} · regalo nº ${a.capsula}</small><p>Calculando…</p>`; cols.append(c) });
+(async () => { for (const a of D.agentes) {
+  const acc = await brute(4, v => sha(`${a.id}-A-${v}`).then(h => h === a.h)); let salas = [], tels = [];
+  for (let n = 1; n <= 4; n++) { const q = D.acertijos[`${a.id}-${n}`]; let ok = null; for (const o of q.opc) if (await sha(`${a.id}-${n}-${o.c}`) === q.ok) ok = o;
+    let tel = null; const m = q.enun.match(/class="tel"/); if (m) { const id = q.enun.match(/data-id="([^"]+)"/)[1], len = +(q.enun.match(/data-len="(\d+)"/) || [0, 4])[1], h = q.enun.match(/data-h="([a-f0-9]+)"/)[1]; tel = await brute(len, v => sha(`TEL-${id}-${v}`).then(x => x === h)) }
+    salas.push({ n, q, ok, tel }) }
+  const fin = salas.map(s => s.ok ? s.ok.c : '????').join(''), finOk = await sha(`${a.id}-F-${fin}`) === D.final[a.id];
+  let cr = null; if (finOk) { await BANCO.load(a.id, fin); cr = { ...BANCO.cred } }
+  $('#c-' + a.id).innerHTML = `<h3>${a.nombre}</h3><small>${a.rango} · regalo nº ${a.capsula}</small>
+   <p>Código de acceso: <b class="mono">${acc || '?'}</b></p><a class="b g" target="_blank" href="${L('a=' + a.id)}">Expediente</a><hr>
+   ${salas.map(s => `<a class="b" target="_blank" href="${L(`a=${a.id}&s=${s.n}`)}">Prueba ${s.n} · ${D.salas[s.n - 1].nombre}</a><small>${s.q.tipo}: <b>${s.ok ? s.ok.t : '?'}</b> → <span class="mono">${s.ok ? s.ok.c : '?'}</span>${s.tel ? `<br>Teléfono: <b class="mono">${s.tel}</b>` : ''}</small>`).join('')}<hr>
+   <p>Código final: <b class="mono">${fin}</b> <span class="${finOk ? 'ok' : 'mal'}">${finOk ? '✔ correcto' : '✘ NO coincide con el Excel'}</span></p>
+   <a class="b o" target="_blank" href="${L(`a=${a.id}&fin`)}">Pantalla de acusación (16 dígitos)</a>
+   ${finOk ? `<a class="b o" target="_blank" href="${L(`a=${a.id}&pin=${fin}`)}">Rescate + credenciales</a><a class="b v" target="_blank" href="${L(`a=${a.id}&pin=${fin}&v=banco`)}">Banco (transferencia)</a>
+   <small>Cliente: <b class="mono">${cr.c}</b> · Clave: <b class="mono">${cr.k}</b><br>Su IBAN: ${BANCO.fmt(cr.iban)} · Saldo ${BANCO.eur(cr.saldo)}</small>` : ''}
+   <button class="v" data-l="${a.id}">Simular llegada en la tele</button>`; }
+  document.querySelectorAll('[data-l]').forEach(b => b.onclick = async () => { await llegar(b.dataset.l); b.textContent = 'Enviado ✔' }) })();
+</script></body></html>
